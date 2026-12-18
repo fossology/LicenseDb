@@ -236,11 +236,11 @@ func PaginationMiddleware() gin.HandlerFunc {
 			page.Limit = parsedLimit
 		}
 
-		if page.Page == 0 {
+		if page.Page <= 0 {
 			page.Page = utils.DefaultPage
 		}
 
-		if page.Limit == 0 {
+		if page.Limit <= 0 {
 			page.Limit = utils.DefaultLimit
 		}
 
