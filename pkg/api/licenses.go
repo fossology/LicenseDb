@@ -56,9 +56,6 @@ import (
 //	@Router			/licenses [get]
 func FilterLicense(c *gin.Context) {
 	SpdxId := c.Query("spdxid")
-	active := c.Query("active")
-	OSIapproved := c.Query("osiapproved")
-	copyleft := c.Query("copyleft")
 	externalRef := c.Query("externalRef")
 	searchTerm := strings.TrimSpace(c.Query("search"))
 
@@ -82,28 +79,23 @@ func FilterLicense(c *gin.Context) {
 	var licenses []models.LicenseDB
 	query := db.DB.Model(&licenses).Preload("User").Preload("Obligations")
 
-	if active != "" {
-		parsedActive, err := strconv.ParseBool(active)
-		if err != nil {
-			parsedActive = false
+	for _, field := range []string{"active", "osiapproved", "copyleft"} {
+		value := c.Query(field)
+		if value == "" {
+			continue
 		}
-		query = query.Where(models.LicenseDB{Active: &parsedActive})
-	}
-
-	if OSIapproved != "" {
-		parsedOsiApproved, err := strconv.ParseBool(OSIapproved)
+		parsed, err := strconv.ParseBool(value)
 		if err != nil {
-			parsedOsiApproved = false
+			c.JSON(http.StatusBadRequest, models.LicenseError{
+				Status:    http.StatusBadRequest,
+				Message:   fmt.Sprintf("Invalid %s value", field),
+				Error:     "Expected a boolean value",
+				Path:      c.Request.URL.Path,
+				Timestamp: time.Now().Format(time.RFC3339),
+			})
+			return
 		}
-		query = query.Where(models.LicenseDB{OSIapproved: &parsedOsiApproved})
-	}
-
-	if copyleft != "" {
-		parsedCopyleft, err := strconv.ParseBool(copyleft)
-		if err != nil {
-			parsedCopyleft = false
-		}
-		query = query.Where(models.LicenseDB{Copyleft: &parsedCopyleft})
+		query = query.Where(map[string]interface{}{"rf_" + field: parsed})
 	}
 
 	if SpdxId != "" {
