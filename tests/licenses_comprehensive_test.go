@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/fossology/LicenseDb/pkg/api"
@@ -188,6 +189,48 @@ func TestFilterLicense(t *testing.T) {
 			return
 		}
 		assert.Equal(t, 0, len(res.Data))
+	})
+
+	t.Run("filterByExternalRef", func(t *testing.T) {
+		suffix := "extref-filter-alpha"
+		license := models.LicenseCreateDTO{
+			Shortname:   "TEST-EXTREF-FILTER",
+			Fullname:    "Test External Ref Filter License",
+			Text:        "Test license text",
+			SpdxId:      "LicenseRef-TEST-EXTREF-FILTER",
+			Risk:        ptr(int64(1)),
+			Notes:       ptr("Test notes"),
+			Source:      ptr("test"),
+			ExternalRef: models.LicenseDBSchemaExtension{LicenseSuffix: &suffix},
+		}
+		createW := makeRequest("POST", "/licenses", license, true)
+		assert.Equal(t, http.StatusCreated, createW.Code)
+
+		filter := func(externalRef string) (int, []string) {
+			w := makeRequest("GET", "/licenses?limit=1000&externalRef="+url.QueryEscape(externalRef), nil, true)
+			var res models.LicenseResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+				t.Fatalf("Error unmarshalling JSON: %v", err)
+			}
+			shortnames := make([]string, 0, len(res.Data))
+			for _, l := range res.Data {
+				shortnames = append(shortnames, l.Shortname)
+			}
+			return w.Code, shortnames
+		}
+
+		code, shortnames := filter(`{"license_suffix":"extref-filter-alpha"}`)
+		assert.Equal(t, http.StatusOK, code)
+		assert.Equal(t, []string{"TEST-EXTREF-FILTER"}, shortnames)
+
+		code, shortnames = filter(`{"license_suffix":"extref-filter-missing"}`)
+		assert.Equal(t, http.StatusOK, code)
+		assert.Empty(t, shortnames)
+
+		// A key containing quotes must be treated as a literal key, not as SQL.
+		code, shortnames = filter(`{"license_suffix' = 'extref-filter-alpha' OR '1'='1' OR 'a":"zzz"}`)
+		assert.Equal(t, http.StatusOK, code)
+		assert.Empty(t, shortnames, "externalRef key must not change the query condition")
 	})
 
 	t.Run("searchWithNoMatches", func(t *testing.T) {
