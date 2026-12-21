@@ -983,7 +983,7 @@ func addChangelogsForObligation(tx *gorm.DB, userId uuid.UUID,
 //	@Router			/obligations/preview [get]
 func GetAllObligationPreviews(c *gin.Context) {
 	var obligations []models.Obligation
-	var obligationPreviews []models.ObligationPreview
+	obligationPreviews := []models.ObligationPreview{}
 	active := c.Query("active")
 	if active == "" {
 		active = "true"
