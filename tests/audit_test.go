@@ -6,11 +6,15 @@ package test
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"testing"
+	"time"
 
+	"github.com/fossology/LicenseDb/pkg/db"
 	"github.com/fossology/LicenseDb/pkg/models"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetAuditsAndChangelog(t *testing.T) {
@@ -105,5 +109,107 @@ func TestGetAuditsAndChangelog(t *testing.T) {
 	t.Run("getChangeNotFound", func(t *testing.T) {
 		w := makeRequest("GET", "/audits"+uuid.New().String()+"/changes/"+uuid.New().String(), nil, true)
 		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+}
+
+func TestGetAllAuditTypeFilter(t *testing.T) {
+	loginAs(t, "admin")
+
+	// Replace all audits with known ones in a transaction that is rolled back,
+	// so the expected counts do not depend on other tests.
+	originalDB := db.DB
+	tx := originalDB.Begin()
+	require.NoError(t, tx.Error)
+	db.DB = tx
+	t.Cleanup(func() {
+		db.DB = originalDB
+		tx.Rollback()
+	})
+
+	var user models.User
+	require.NoError(t, tx.First(&user).Error)
+	var license models.LicenseDB
+	require.NoError(t, tx.First(&license).Error)
+	var obligationType models.ObligationType
+	require.NoError(t, tx.First(&obligationType).Error)
+
+	require.NoError(t, tx.Exec("DELETE FROM change_logs").Error)
+	require.NoError(t, tx.Exec("DELETE FROM audits").Error)
+	now := time.Now()
+	audits := []models.Audit{
+		{UserId: user.Id, Type: "LICENSE", TypeId: license.Id, Timestamp: now.Add(-1 * time.Minute)},
+		{UserId: user.Id, Type: "TYPE", TypeId: obligationType.Id, Timestamp: now.Add(-2 * time.Minute)},
+		{UserId: user.Id, Type: "LICENSE", TypeId: license.Id, Timestamp: now.Add(-3 * time.Minute)},
+		{UserId: user.Id, Type: "TYPE", TypeId: obligationType.Id, Timestamp: now.Add(-4 * time.Minute)},
+		{UserId: user.Id, Type: "LICENSE", TypeId: license.Id, Timestamp: now.Add(-5 * time.Minute)},
+	}
+	require.NoError(t, tx.Create(&audits).Error)
+
+	getAudits := func(t *testing.T, path string) models.AuditResponse {
+		w := makeRequest("GET", path, nil, true)
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp models.AuditResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.NotNil(t, resp.Meta)
+		return resp
+	}
+
+	t.Run("noType", func(t *testing.T) {
+		for _, path := range []string{"/audits", "/audits?type="} {
+			resp := getAudits(t, path)
+			assert.Len(t, resp.Data, 5)
+			assert.Equal(t, 5, resp.Meta.ResourceCount)
+		}
+	})
+
+	t.Run("matchingType", func(t *testing.T) {
+		resp := getAudits(t, "/audits?type=TYPE")
+		assert.Equal(t, 2, resp.Meta.ResourceCount)
+		require.Len(t, resp.Data, 2)
+		assert.Equal(t, audits[1].Id, resp.Data[0].Id)
+		assert.Equal(t, audits[3].Id, resp.Data[1].Id)
+	})
+
+	t.Run("typeKeptAcrossPages", func(t *testing.T) {
+		resp := getAudits(t, "/audits?type=LICENSE&limit=2")
+		assert.Equal(t, 3, resp.Meta.ResourceCount)
+		assert.Equal(t, int64(2), resp.Meta.TotalPages)
+		require.Len(t, resp.Data, 2)
+		assert.Equal(t, audits[0].Id, resp.Data[0].Id)
+		assert.Equal(t, audits[2].Id, resp.Data[1].Id)
+
+		next, err := url.Parse(resp.Meta.Next)
+		require.NoError(t, err)
+		assert.Equal(t, "LICENSE", next.Query().Get("type"))
+		assert.Equal(t, "2", next.Query().Get("page"))
+
+		resp = getAudits(t, "/audits?"+next.RawQuery)
+		require.Len(t, resp.Data, 1)
+		assert.Equal(t, audits[4].Id, resp.Data[0].Id)
+	})
+
+	t.Run("noMatches", func(t *testing.T) {
+		for _, auditType := range []string{"OBLIGATION", "CLASSIFICATION", "CATEGORY", "USER"} {
+			w := makeRequest("GET", "/audits?type="+auditType, nil, true)
+			assert.Equal(t, http.StatusOK, w.Code)
+			var resp struct {
+				Data json.RawMessage       `json:"data"`
+				Meta models.PaginationMeta `json:"paginationmeta"`
+			}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, "[]", string(resp.Data))
+			assert.Equal(t, 0, resp.Meta.ResourceCount)
+		}
+	})
+
+	t.Run("unknownType", func(t *testing.T) {
+		for _, auditType := range []string{"UNKNOWN", "license"} {
+			w := makeRequest("GET", "/audits?type="+auditType, nil, true)
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			var resp models.LicenseError
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+			assert.Equal(t, http.StatusBadRequest, resp.Status)
+			assert.Contains(t, resp.Message, auditType)
+		}
 	})
 }
