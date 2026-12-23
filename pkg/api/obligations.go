@@ -676,7 +676,10 @@ func ImportObligations(c *gin.Context) {
 					Message: message,
 				})
 			} else {
-				if err := tx.Where(&models.Obligation{Id: oldObligation.Id}).First(&oldObligation).Error; err != nil {
+				// oldObligation holds the values from the file, so load the stored obligation
+				// separately to have the correct old values for the changelog.
+				var storedObligation models.Obligation
+				if err := tx.Joins("Type").Joins("Classification").Joins("Category").Preload("Licenses").Where(models.Obligation{Id: oldObligation.Id}).First(&storedObligation).Error; err != nil {
 					if errors.Is(err, gorm.ErrRecordNotFound) {
 						result := tx.Omit("Licenses").Create(&oldObligation)
 						if result.Error != nil {
@@ -745,6 +748,8 @@ func ImportObligations(c *gin.Context) {
 						return nil
 					}
 				} else {
+					oldObligation = storedObligation
+
 					if newObligation.Text != nil && *oldObligation.Text != *newObligation.Text && !*oldObligation.TextUpdatable {
 						res.Data = append(res.Data, models.LicenseError{
 							Status:    http.StatusBadRequest,

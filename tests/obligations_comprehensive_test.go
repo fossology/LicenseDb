@@ -515,6 +515,143 @@ func TestImportObligations(t *testing.T) {
 	})
 }
 
+func TestImportObligationsChangelog(t *testing.T) {
+	loginAs(t, "admin")
+
+	w := makeRequest("GET", "/licenses?limit=1", nil, true)
+	assert.Equal(t, http.StatusOK, w.Code)
+	var licenses models.LicenseResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &licenses); err != nil {
+		t.Fatalf("Error unmarshalling JSON: %v", err)
+	}
+	if len(licenses.Data) == 0 {
+		t.Fatal("expected at least one license")
+	}
+	licenseId := licenses.Data[0].Id
+
+	getAudits := func(t *testing.T, id uuid.UUID) []models.Audit {
+		w := makeRequest("GET", "/obligations/"+id.String()+"/audits", nil, true)
+		assert.Equal(t, http.StatusOK, w.Code)
+		var res models.AuditResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("Error unmarshalling JSON: %v", err)
+		}
+		return res.Data
+	}
+
+	tests := []struct {
+		name   string
+		modify func(ob *models.ObligationFileDTO)
+		// expected maps a changelog field to its old and new values.
+		expected map[string][2]string
+	}{
+		{
+			name:     "unchangedImportAddsNoAudit",
+			modify:   func(ob *models.ObligationFileDTO) {},
+			expected: map[string][2]string{},
+		},
+		{
+			name: "typeAndClassificationChangesAreLogged",
+			modify: func(ob *models.ObligationFileDTO) {
+				ob.Type = ptr("RIGHT")
+				ob.Classification = ptr("RED")
+			},
+			expected: map[string][2]string{
+				"Type":           {"RISK", "RIGHT"},
+				"Classification": {"GREEN", "RED"},
+			},
+		},
+		{
+			name: "removingAllLicensesIsLogged",
+			modify: func(ob *models.ObligationFileDTO) {
+				ob.LicenseIds = &[]uuid.UUID{}
+			},
+			expected: map[string][2]string{
+				"Licenses": {licenseId.String(), ""},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			topic := "import-changelog-" + tt.name
+			w := makeRequest("POST", "/obligations", models.ObligationCreateDTO{
+				Topic:          topic,
+				Type:           "RISK",
+				Text:           "import changelog test",
+				Classification: "GREEN",
+				Comment:        ptr("import changelog test"),
+				Active:         ptr(true),
+				TextUpdatable:  ptr(false),
+				Category:       "GENERAL",
+				LicenseIds:     []uuid.UUID{licenseId},
+			}, true)
+			assert.Equal(t, http.StatusCreated, w.Code)
+			var created models.ObligationResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &created); err != nil {
+				t.Fatalf("Error unmarshalling JSON: %v", err)
+			}
+			if len(created.Data) != 1 {
+				t.Fatalf("expected 1 obligation, got %d", len(created.Data))
+			}
+			id := created.Data[0].Id
+			auditsBefore := len(getAudits(t, id))
+
+			ob := models.ObligationFileDTO{
+				Id:             &id,
+				Topic:          ptr(topic),
+				Type:           ptr("RISK"),
+				Text:           ptr("import changelog test"),
+				Classification: ptr("GREEN"),
+				Comment:        ptr("import changelog test"),
+				Active:         ptr(true),
+				TextUpdatable:  ptr(false),
+				Category:       ptr("GENERAL"),
+				LicenseIds:     &[]uuid.UUID{licenseId},
+			}
+			tt.modify(&ob)
+
+			jsonData, err := json.Marshal([]models.ObligationFileDTO{ob})
+			assert.NoError(t, err)
+			body := &bytes.Buffer{}
+			writer := multipart.NewWriter(body)
+			part, err := writer.CreateFormFile("file", "obligations.json")
+			assert.NoError(t, err)
+			_, err = part.Write(jsonData)
+			assert.NoError(t, err)
+			assert.NoError(t, writer.Close())
+
+			req := httptest.NewRequest("POST", baseURL+"/obligations/import", body)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			req.Header.Set("Authorization", "Bearer "+AuthToken)
+			w = httptest.NewRecorder()
+			api.Router().ServeHTTP(w, req)
+			assert.Equal(t, http.StatusOK, w.Code)
+
+			audits := getAudits(t, id)
+			if len(tt.expected) == 0 {
+				assert.Len(t, audits, auditsBefore)
+				return
+			}
+			if len(audits) != auditsBefore+1 {
+				t.Fatalf("expected 1 new audit, got %d", len(audits)-auditsBefore)
+			}
+
+			w = makeRequest("GET", "/audits/"+audits[0].Id.String()+"/changes", nil, true)
+			assert.Equal(t, http.StatusOK, w.Code)
+			var changes models.ChangeLogResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &changes); err != nil {
+				t.Fatalf("Error unmarshalling JSON: %v", err)
+			}
+			actual := map[string][2]string{}
+			for _, change := range changes.Data {
+				actual[change.Field] = [2]string{*change.OldValue, *change.UpdatedValue}
+			}
+			assert.Equal(t, tt.expected, actual)
+		})
+	}
+}
+
 func TestGetSimilarObligations(t *testing.T) {
 	t.Run("findSimilarObligations", func(t *testing.T) {
 		similarityReq := models.SimilarityRequest{
