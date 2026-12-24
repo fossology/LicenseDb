@@ -85,6 +85,20 @@ const docTemplate = `{
                         "description": "Number of records per page",
                         "name": "limit",
                         "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "LICENSE",
+                            "OBLIGATION",
+                            "TYPE",
+                            "CLASSIFICATION",
+                            "CATEGORY",
+                            "USER"
+                        ],
+                        "type": "string",
+                        "description": "Return only audits of this type",
+                        "name": "type",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -92,6 +106,12 @@ const docTemplate = `{
                         "description": "Audit records",
                         "schema": {
                             "$ref": "#/definitions/models.AuditResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid audit type",
+                        "schema": {
+                            "$ref": "#/definitions/models.LicenseError"
                         }
                     },
                     "404": {

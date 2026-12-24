@@ -9,6 +9,8 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/fossology/LicenseDb/pkg/db"
@@ -28,7 +30,9 @@ import (
 //	@Produce		json
 //	@Param			page	query		int						false	"Page number"
 //	@Param			limit	query		int						false	"Number of records per page"
+//	@Param			type	query		string					false	"Return only audits of this type"	Enums(LICENSE, OBLIGATION, TYPE, CLASSIFICATION, CATEGORY, USER)
 //	@Success		200		{object}	models.AuditResponse	"Audit records"
+//	@Failure		400		{object}	models.LicenseError		"Invalid audit type"
 //	@Failure		404		{object}	models.LicenseError		"Not changelogs in DB"
 //	@Security		ApiKeyAuth || {}
 //	@Router			/audits [get]
@@ -36,6 +40,21 @@ func GetAllAudit(c *gin.Context) {
 	var audits []models.Audit
 
 	query := db.DB.Model(&models.Audit{}).Preload("User")
+
+	if auditType := c.Query("type"); auditType != "" {
+		if !slices.Contains(models.AuditTypes, auditType) {
+			er := models.LicenseError{
+				Status:    http.StatusBadRequest,
+				Message:   fmt.Sprintf("invalid audit type '%s'", auditType),
+				Error:     fmt.Sprintf("type must be one of: %s", strings.Join(models.AuditTypes, ", ")),
+				Path:      c.Request.URL.Path,
+				Timestamp: time.Now().Format(time.RFC3339),
+			}
+			c.JSON(http.StatusBadRequest, er)
+			return
+		}
+		query = query.Where("type = ?", auditType)
+	}
 
 	_ = utils.PreparePaginateResponse(c, query, &models.AuditResponse{})
 

@@ -184,6 +184,9 @@ func (Audit) TableName() string {
 	return "audits"
 }
 
+// AuditTypes lists the values an audit's type can have.
+var AuditTypes = []string{"LICENSE", "OBLIGATION", "TYPE", "CLASSIFICATION", "CATEGORY", "USER"}
+
 // ChangeLog struct represents a change entity with certain attributes and properties
 type ChangeLog struct {
 	Id           uuid.UUID `json:"id" gorm:"type:uuid;primary_key;default:uuid_generate_v4()" example:"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" swaggertype:"string"`
