@@ -21,6 +21,19 @@ import (
 func TestFilterLicense(t *testing.T) {
 	loginAs(t, "admin")
 
+	for _, field := range []string{"active", "osiapproved", "copyleft"} {
+		t.Run("invalid filter "+field, func(t *testing.T) {
+			w := makeRequest("GET", "/licenses?"+field+"=invalid", nil, true)
+			if !assert.Equal(t, http.StatusBadRequest, w.Code) {
+				return
+			}
+			var res models.LicenseError
+			assert.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+			assert.Equal(t, http.StatusBadRequest, res.Status)
+			assert.Contains(t, res.Message, field)
+		})
+	}
+
 	t.Run("filterByActive", func(t *testing.T) {
 		w := makeRequest("GET", "/licenses?active=true", nil, true)
 		assert.Equal(t, http.StatusOK, w.Code)
