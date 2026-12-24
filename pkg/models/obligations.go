@@ -12,9 +12,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 
+	logger "github.com/fossology/LicenseDb/pkg/log"
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
@@ -337,7 +338,7 @@ func (obDto *ObligationFileDTO) ConvertToObligation() Obligation {
 	bytes, _ := json.Marshal(obDto.ExternalRef)
 
 	if err := json.Unmarshal(bytes, &ext); err != nil {
-		log.Printf("failed to unmarshal external_ref for obligation %v: %v", obDto.Topic, err)
+		logger.LogError("Failed to unmarshal obligation external_ref", zap.Stringp("topic", obDto.Topic), zap.Error(err))
 	}
 
 	o.ExternalRef = datatypes.NewJSONType(ext)
