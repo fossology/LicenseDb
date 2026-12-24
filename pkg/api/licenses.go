@@ -111,7 +111,7 @@ func FilterLicense(c *gin.Context) {
 	}
 
 	for externalRefKey, externalRefValue := range externalRefData {
-		query = query.Where(fmt.Sprintf("external_ref->>'%s' = ?", externalRefKey), externalRefValue)
+		query = query.Where("external_ref->>? = ?", externalRefKey, externalRefValue)
 	}
 
 	var likeTerm string
