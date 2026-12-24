@@ -104,6 +104,45 @@ func TestGetAllObligation(t *testing.T) {
 			"topic match should rank above text match")
 	})
 
+	t.Run("returnsLinkedLicenseIds", func(t *testing.T) {
+		w := makeRequest("GET", "/licenses?limit=2", nil, true)
+		assert.Equal(t, http.StatusOK, w.Code)
+
+		var licenses models.LicenseResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &licenses); err != nil {
+			t.Fatalf("Error unmarshalling JSON: %v", err)
+		}
+		if len(licenses.Data) != 2 {
+			t.Fatalf("expected 2 licenses, got %d", len(licenses.Data))
+		}
+		licenseIds := []uuid.UUID{licenses.Data[0].Id, licenses.Data[1].Id}
+
+		w = makeRequest("POST", "/obligations", models.ObligationCreateDTO{
+			Topic:          "ZZObLinkedIds Topic",
+			Type:           "RIGHT",
+			Text:           "obligation linked to two licenses",
+			Classification: "GREEN",
+			Comment:        ptr("license ids test"),
+			Active:         ptr(true),
+			TextUpdatable:  ptr(false),
+			Category:       "GENERAL",
+			LicenseIds:     licenseIds,
+		}, true)
+		assert.Equal(t, http.StatusCreated, w.Code)
+
+		w = makeRequest("GET", "/obligations?search=ZZObLinkedIds", nil, true)
+		assert.Equal(t, http.StatusOK, w.Code)
+
+		var res models.ObligationResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+			t.Fatalf("Error unmarshalling JSON: %v", err)
+		}
+		if len(res.Data) != 1 {
+			t.Fatalf("expected 1 obligation, got %d", len(res.Data))
+		}
+		assert.ElementsMatch(t, licenseIds, res.Data[0].LicenseIds)
+	})
+
 	t.Run("searchCombinesWithOtherFiltersUsingAnd", func(t *testing.T) {
 		// The search matches created above are all active, so requiring active=false
 		// alongside the search term must yield no results if search and active are

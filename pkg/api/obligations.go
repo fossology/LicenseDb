@@ -100,7 +100,12 @@ func GetAllObligation(c *gin.Context) {
 		query.Order(queryOrderString)
 	}
 
-	if err = query.Joins("Type").Joins("Classification").Joins("Category").Preload("Licenses").Find(&obligations).Error; err != nil {
+	// Only the license ids are returned, so avoid loading the full license rows.
+	query.Joins("Type").Joins("Classification").Joins("Category").Preload("Licenses", func(tx *gorm.DB) *gorm.DB {
+		return tx.Select("rf_id")
+	})
+
+	if err = query.Find(&obligations).Error; err != nil {
 		er := models.LicenseError{
 			Status:    http.StatusInternalServerError,
 			Message:   "Unable to fetch obligations",
