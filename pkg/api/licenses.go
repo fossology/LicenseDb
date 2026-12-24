@@ -757,7 +757,7 @@ func GetAllLicensePreviews(c *gin.Context) {
 		return
 	}
 
-	var res models.LicensePreviewResponse
+	res := models.LicensePreviewResponse{Licenses: []models.LicensePreview{}}
 	for _, lic := range licenses {
 		res.Licenses = append(res.Licenses, models.LicensePreview{Id: lic.Id, Shortname: *lic.Shortname})
 	}
