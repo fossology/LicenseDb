@@ -16,6 +16,12 @@ import (
 	"go.uber.org/zap"
 )
 
+// dashboardMonthStart returns midnight UTC on the first day of the current UTC month.
+func dashboardMonthStart(now time.Time) time.Time {
+	now = now.UTC()
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
 // GetDashboardData fetches data to be displayed on the dashboard
 //
 //	@Summary		Fetches data to be displayed on the dashboard
@@ -74,8 +80,7 @@ func GetDashboardData(c *gin.Context) {
 		return
 	}
 
-	now := time.Now()
-	startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	startOfMonth := dashboardMonthStart(time.Now())
 	iso8601StartOfMonth := startOfMonth.Format(time.RFC3339)
 	if err := db.DB.Model(&models.Audit{}).Where("timestamp > ? AND type='license'", iso8601StartOfMonth).Count(&licenseChangesSinceLastMonth).Error; err != nil {
 		logger.LogError("error fetching audits count", zap.Error(err))
