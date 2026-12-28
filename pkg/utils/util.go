@@ -193,19 +193,21 @@ func InsertOrUpdateLicenseOnImport(lic *models.LicenseImportDTO, userId uuid.UUI
 				// Case 1(a)
 				newLicense = license
 
-				if *oldLicense.Text != *newLicense.Text {
-					if !*oldLicense.TextUpdatable {
+				if newLicense.Text != nil && (oldLicense.Text == nil || *oldLicense.Text != *newLicense.Text) {
+					if oldLicense.TextUpdatable == nil || !*oldLicense.TextUpdatable {
 						message = "field `text_updatable` needs to be true to update the text"
 						importStatus = IMPORT_FAILED
 						return errors.New("field `text_updatable` needs to be true to update the text")
 					}
 				}
 
-				// Overwrite values of existing keys, add new key value pairs and remove keys with null values.
-				if err := tx.Model(models.LicenseDB{}).Where(models.LicenseDB{Id: oldLicense.Id}).UpdateColumn("external_ref", gorm.Expr("jsonb_strip_nulls(COALESCE(external_ref, '{}'::jsonb) || ?)", lic.ExternalRef)).Error; err != nil {
-					message = fmt.Sprintf("failed to update license: %s", err.Error())
-					importStatus = IMPORT_FAILED
-					return errors.New(message)
+				if lic.ExternalRef != nil {
+					// Overwrite values of existing keys, add new key value pairs and remove keys with null values.
+					if err := tx.Model(models.LicenseDB{}).Where(models.LicenseDB{Id: oldLicense.Id}).UpdateColumn("external_ref", gorm.Expr("jsonb_strip_nulls(COALESCE(external_ref, '{}'::jsonb) || ?)", lic.ExternalRef)).Error; err != nil {
+						message = fmt.Sprintf("failed to update license: %s", err.Error())
+						importStatus = IMPORT_FAILED
+						return errors.New(message)
+					}
 				}
 
 				if err := tx.Omit("ExternalRef", "Obligations", "User").Where(models.LicenseDB{Id: oldLicense.Id}).Updates(&newLicense).Error; err != nil {
@@ -228,6 +230,7 @@ func InsertOrUpdateLicenseOnImport(lic *models.LicenseImportDTO, userId uuid.UUI
 					}
 				}
 
+				newLicense = models.LicenseDB{}
 				if err := tx.Preload("User").Preload("Obligations").Where(models.LicenseDB{Id: oldLicense.Id}).First(&newLicense).Error; err != nil {
 					message = fmt.Sprintf("failed to update license: %s", err.Error())
 					importStatus = IMPORT_FAILED
