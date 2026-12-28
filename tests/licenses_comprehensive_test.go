@@ -599,6 +599,197 @@ func TestImportLicenses(t *testing.T) {
 		assert.Equal(t, http.StatusOK, res.Status)
 		assert.GreaterOrEqual(t, len(res.Data), 0)
 	})
+
+	t.Run("importUpdateExistingLicensePartialFields", func(t *testing.T) {
+		createReq := models.LicenseCreateDTO{
+			Shortname:     "MIT1-PartialImport",
+			Fullname:      "MIT Partial Import License",
+			Text:          "Original MIT partial import license text",
+			Url:           ptr("https://opensource.org/licenses/MIT"),
+			Copyleft:      ptr(false),
+			OSIapproved:   ptr(true),
+			Notes:         ptr("Initial notes"),
+			TextUpdatable: ptr(false),
+			Active:        ptr(true),
+			Source:        ptr("spdx"),
+			SpdxId:        "LicenseRef-MIT1-PartialImport",
+			Risk:          ptr(int64(2)),
+			ExternalRef: models.LicenseDBSchemaExtension{
+				LicenseSuffix:      ptr("suffix-1"),
+				LicenseExplanation: ptr("explanation-1"),
+			},
+		}
+		wCreate := makeRequest("POST", "/licenses", createReq, true)
+		assert.Equal(t, http.StatusCreated, wCreate.Code)
+
+		var createRes models.LicenseResponse
+		err := json.Unmarshal(wCreate.Body.Bytes(), &createRes)
+		assert.NoError(t, err)
+		if !assert.NotEmpty(t, createRes.Data) {
+			return
+		}
+		createdID := createRes.Data[0].Id
+
+		partialPayload := []map[string]interface{}{
+			{
+				"id":    createdID,
+				"notes": "Updated notes only",
+			},
+		}
+		importRes := postLicenseImportJSON(t, partialPayload)
+		assert.Equal(t, http.StatusOK, importRes.Status)
+		if assert.Len(t, importRes.Data, 1) {
+			entry, ok := importRes.Data[0].(map[string]interface{})
+			if assert.True(t, ok) {
+				assert.Equal(t, float64(http.StatusOK), entry["status"])
+				assert.Equal(t, createdID.String(), entry["id"])
+				assert.Equal(t, createReq.Shortname, entry["shortname"])
+			}
+		}
+
+		stored := fetchLicenseByID(t, createdID)
+		assert.Equal(t, "Updated notes only", stored.Notes)
+		assert.Equal(t, createReq.Shortname, stored.Shortname)
+		assert.Equal(t, createReq.Fullname, stored.Fullname)
+		assert.Equal(t, createReq.Text, stored.Text)
+		assert.Equal(t, *createReq.Url, stored.Url)
+		assert.Equal(t, *createReq.Copyleft, stored.Copyleft)
+		assert.Equal(t, *createReq.OSIapproved, stored.OSIapproved)
+		assert.Equal(t, *createReq.TextUpdatable, stored.TextUpdatable)
+		assert.Equal(t, *createReq.Active, stored.Active)
+		assert.Equal(t, *createReq.Source, stored.Source)
+		assert.Equal(t, createReq.SpdxId, stored.SpdxId)
+		assert.Equal(t, *createReq.Risk, stored.Risk)
+		if assert.NotNil(t, stored.ExternalRef.LicenseSuffix) {
+			assert.Equal(t, "suffix-1", *stored.ExternalRef.LicenseSuffix)
+		}
+		if assert.NotNil(t, stored.ExternalRef.LicenseExplanation) {
+			assert.Equal(t, "explanation-1", *stored.ExternalRef.LicenseExplanation)
+		}
+
+		externalRefPayload := []map[string]interface{}{
+			{
+				"id": createdID,
+				"external_ref": map[string]interface{}{
+					"license_suffix": "suffix-2",
+				},
+			},
+		}
+		extRes := postLicenseImportJSON(t, externalRefPayload)
+		assert.Equal(t, http.StatusOK, extRes.Status)
+		if assert.Len(t, extRes.Data, 1) {
+			entry, ok := extRes.Data[0].(map[string]interface{})
+			if assert.True(t, ok) {
+				assert.Equal(t, float64(http.StatusOK), entry["status"])
+			}
+		}
+
+		afterExt := fetchLicenseByID(t, createdID)
+		assert.Equal(t, "Updated notes only", afterExt.Notes)
+		if assert.NotNil(t, afterExt.ExternalRef.LicenseSuffix) {
+			assert.Equal(t, "suffix-2", *afterExt.ExternalRef.LicenseSuffix)
+		}
+		if assert.NotNil(t, afterExt.ExternalRef.LicenseExplanation) {
+			assert.Equal(t, "explanation-1", *afterExt.ExternalRef.LicenseExplanation)
+		}
+
+		blockedTextPayload := []map[string]interface{}{
+			{
+				"id":   createdID,
+				"text": "Should not update when text_updatable is false",
+			},
+		}
+		blockedRes := postLicenseImportJSON(t, blockedTextPayload)
+		assert.Equal(t, http.StatusOK, blockedRes.Status)
+		if assert.Len(t, blockedRes.Data, 1) {
+			entry, ok := blockedRes.Data[0].(map[string]interface{})
+			if assert.True(t, ok) {
+				assert.Equal(t, float64(http.StatusInternalServerError), entry["status"])
+			}
+		}
+
+		afterBlocked := fetchLicenseByID(t, createdID)
+		assert.Equal(t, createReq.Text, afterBlocked.Text)
+	})
+
+	t.Run("importCreateMissingShortnameFails", func(t *testing.T) {
+		missingShortnamePayload := []map[string]interface{}{
+			{
+				"fullname": "Missing Shortname License",
+				"text":     "Text without shortname",
+				"spdx_id":  "LicenseRef-MISSING-SHORTNAME",
+			},
+		}
+		res := postLicenseImportJSON(t, missingShortnamePayload)
+		assert.Equal(t, http.StatusOK, res.Status)
+		if assert.Len(t, res.Data, 1) {
+			entry, ok := res.Data[0].(map[string]interface{})
+			if assert.True(t, ok) {
+				assert.Equal(t, float64(http.StatusInternalServerError), entry["status"])
+			}
+		}
+
+		newIDMissingShortnamePayload := []map[string]interface{}{
+			{
+				"id":       uuid.New(),
+				"fullname": "Missing Shortname With ID License",
+				"text":     "Text without shortname",
+				"spdx_id":  "LicenseRef-MISSING-SHORTNAME-ID",
+			},
+		}
+		resWithID := postLicenseImportJSON(t, newIDMissingShortnamePayload)
+		assert.Equal(t, http.StatusOK, resWithID.Status)
+		if assert.Len(t, resWithID.Data, 1) {
+			entry, ok := resWithID.Data[0].(map[string]interface{})
+			if assert.True(t, ok) {
+				assert.Equal(t, float64(http.StatusInternalServerError), entry["status"])
+			}
+		}
+	})
+}
+
+func postLicenseImportJSON(t *testing.T, payload interface{}) models.ImportLicensesResponse {
+	t.Helper()
+
+	jsonData, err := json.Marshal(payload)
+	assert.NoError(t, err)
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", "licenses.json")
+	assert.NoError(t, err)
+	_, err = part.Write(jsonData)
+	assert.NoError(t, err)
+	assert.NoError(t, writer.Close())
+
+	fullPath := baseURL + "/licenses/import"
+	req := httptest.NewRequest("POST", fullPath, body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+AuthToken)
+	w := httptest.NewRecorder()
+	api.Router().ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+
+	var res models.ImportLicensesResponse
+	err = json.Unmarshal(w.Body.Bytes(), &res)
+	assert.NoError(t, err)
+	return res
+}
+
+func fetchLicenseByID(t *testing.T, id uuid.UUID) models.LicenseResponseDTO {
+	t.Helper()
+
+	w := makeRequest("GET", "/licenses/"+id.String(), nil, true)
+	assert.Equal(t, http.StatusOK, w.Code)
+
+	var res models.LicenseResponse
+	err := json.Unmarshal(w.Body.Bytes(), &res)
+	assert.NoError(t, err)
+	if !assert.NotEmpty(t, res.Data) {
+		t.Fatalf("expected license %s in response", id)
+	}
+	return res.Data[0]
 }
 
 func TestGetSimilarLicenses(t *testing.T) {

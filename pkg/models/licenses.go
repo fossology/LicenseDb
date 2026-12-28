@@ -214,7 +214,7 @@ func (dto *LicenseUpdateDTO) ConvertToLicenseDB() LicenseDB {
 // LicenseFileDTO struct represents the input format for importing a license.
 type LicenseImportDTO struct {
 	Id            *uuid.UUID             `json:"id" example:"f81d4fae-7dec-11d0-a765-00a0c91e6bf6" swaggertype:"string"`
-	Shortname     *string                `json:"shortname" validate:"required" example:"MIT"`
+	Shortname     *string                `json:"shortname" validate:"required_without=Id" example:"MIT"`
 	Fullname      *string                `json:"fullname" example:"MIT License"`
 	Text          *string                `json:"text" example:"MIT License Text here"`
 	Url           *string                `json:"url" example:"https://opensource.org/licenses/MIT"`
