@@ -982,7 +982,6 @@ func addChangelogsForObligation(tx *gorm.DB, userId uuid.UUID,
 //	@Security		ApiKeyAuth || {}
 //	@Router			/obligations/preview [get]
 func GetAllObligationPreviews(c *gin.Context) {
-	var obligations []models.Obligation
 	var obligationPreviews []models.ObligationPreview
 	active := c.Query("active")
 	if active == "" {
@@ -1002,7 +1001,11 @@ func GetAllObligationPreviews(c *gin.Context) {
 		return
 	}
 
-	if err = db.DB.Joins("Type").Where(&models.Obligation{Active: &parsedActive}).Find(&obligations).Error; err != nil {
+	if err = db.DB.Table("obligations").
+		Select("obligations.id, obligations.topic, obligation_types.type").
+		Joins("JOIN obligation_types ON obligation_types.id = obligations.obligation_type_id").
+		Where("obligations.active = ?", parsedActive).
+		Scan(&obligationPreviews).Error; err != nil {
 		er := models.LicenseError{
 			Status:    http.StatusInternalServerError,
 			Message:   "Unable to fetch obligations",
@@ -1012,14 +1015,6 @@ func GetAllObligationPreviews(c *gin.Context) {
 		}
 		c.JSON(http.StatusInternalServerError, er)
 		return
-	}
-
-	for _, ob := range obligations {
-		obligationPreviews = append(obligationPreviews, models.ObligationPreview{
-			Topic: *ob.Topic,
-			Type:  (*ob.Type).Type,
-			Id:    ob.Id,
-		})
 	}
 
 	res := models.ObligationPreviewResponse{

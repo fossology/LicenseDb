@@ -742,7 +742,7 @@ func GetAllLicensePreviews(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, er)
 		return
 	}
-	query := db.DB.Model(&models.LicenseDB{})
+	query := db.DB.Model(&models.LicenseDB{}).Select("rf_id", "rf_shortname")
 	query.Where("rf_active = ?", parsedActive)
 
 	if err = query.Find(&licenses).Error; err != nil {

@@ -195,8 +195,22 @@ func TestGetObligation(t *testing.T) {
 }
 
 func TestGetAllObligationPreviews(t *testing.T) {
+	loginAs(t, "admin")
 	t.Run("getActivePreviews", func(t *testing.T) {
-		w := makeRequest("GET", "/obligations/preview?active=true", nil, true)
+		dto := models.ObligationCreateDTO{
+			Topic:          "Preview Projection Topic",
+			Type:           "RIGHT",
+			Text:           "Preview projection test text",
+			Classification: "GREEN",
+			Comment:        ptr("preview projection test"),
+			Active:         ptr(true),
+			TextUpdatable:  ptr(false),
+			Category:       "GENERAL",
+		}
+		w := makeRequest("POST", "/obligations", dto, true)
+		assert.Equal(t, http.StatusCreated, w.Code)
+
+		w = makeRequest("GET", "/obligations/preview?active=true", nil, true)
 		assert.Equal(t, http.StatusOK, w.Code)
 
 		var res models.ObligationPreviewResponse
@@ -205,7 +219,18 @@ func TestGetAllObligationPreviews(t *testing.T) {
 			return
 		}
 		assert.Equal(t, http.StatusOK, res.Status)
-		assert.GreaterOrEqual(t, len(res.Data), 0)
+		assert.NotEmpty(t, res.Data)
+		found := false
+		for _, ob := range res.Data {
+			assert.NotEqual(t, uuid.Nil, ob.Id)
+			assert.NotEmpty(t, ob.Topic)
+			assert.NotEmpty(t, ob.Type)
+			if ob.Topic == "Preview Projection Topic" {
+				found = true
+				assert.Equal(t, "RIGHT", ob.Type)
+			}
+		}
+		assert.True(t, found)
 	})
 
 	t.Run("getPreviewsWithInvalidActive", func(t *testing.T) {
