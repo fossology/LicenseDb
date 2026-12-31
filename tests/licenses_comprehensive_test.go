@@ -243,7 +243,11 @@ func TestGetAllLicensePreviews(t *testing.T) {
 			return
 		}
 		assert.Equal(t, http.StatusOK, res.Status)
-		assert.GreaterOrEqual(t, len(res.Licenses), 0)
+		assert.NotEmpty(t, res.Licenses)
+		for _, lic := range res.Licenses {
+			assert.NotEqual(t, uuid.Nil, lic.Id)
+			assert.NotEmpty(t, lic.Shortname)
+		}
 	})
 
 	t.Run("getInactivePreviews", func(t *testing.T) {
