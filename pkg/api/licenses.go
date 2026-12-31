@@ -19,7 +19,8 @@ import (
 	"time"
 
 	"github.com/fossology/LicenseDb/pkg/db"
-	"github.com/fossology/LicenseDb/pkg/email"	logger "github.com/fossology/LicenseDb/pkg/log"
+	"github.com/fossology/LicenseDb/pkg/email"
+	logger "github.com/fossology/LicenseDb/pkg/log"
 	"github.com/fossology/LicenseDb/pkg/models"
 	"github.com/fossology/LicenseDb/pkg/utils"
 	"github.com/fossology/LicenseDb/pkg/validations"
