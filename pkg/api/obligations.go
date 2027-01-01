@@ -858,7 +858,7 @@ func ExportObligations(c *gin.Context) {
 		return
 	}
 
-	var obligationDtos []models.ObligationResponseDTO
+	obligationDtos := make([]models.ObligationResponseDTO, 0, len(obligations))
 
 	for _, ob := range obligations {
 		obdto := ob.ConvertToObligationResponseDTO()

@@ -692,7 +692,7 @@ func ExportLicenses(c *gin.Context) {
 		return
 	}
 
-	var licensedtos []models.LicenseResponseDTO
+	licensedtos := make([]models.LicenseResponseDTO, 0, len(licenses))
 
 	for _, l := range licenses {
 		licensedtos = append(licensedtos, l.ConvertToLicenseResponseDTO())
