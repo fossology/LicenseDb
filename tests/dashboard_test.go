@@ -8,13 +8,44 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/fossology/LicenseDb/pkg/db"
 	"github.com/fossology/LicenseDb/pkg/models"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetDashboardData(t *testing.T) {
 	loginAs(t, "admin")
+
+	t.Run("counts only license audits in the current UTC month", func(t *testing.T) {
+		count := func() int64 {
+			t.Helper()
+			w := makeRequest("GET", "/dashboard", nil, true)
+			require.Equal(t, http.StatusOK, w.Code)
+			var res models.DashboardResponse
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+			return res.Data.LicenseChangesSinceLastMonth
+		}
+		before := count()
+		var user models.User
+		require.NoError(t, db.DB.First(&user).Error)
+		var license models.LicenseDB
+		require.NoError(t, db.DB.First(&license).Error)
+		now := time.Now().UTC()
+		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+		audits := []models.Audit{
+			{UserId: user.Id, TypeId: license.Id, Type: "LICENSE", Timestamp: start},
+			{UserId: user.Id, TypeId: license.Id, Type: "LICENSE", Timestamp: now},
+			{UserId: user.Id, TypeId: license.Id, Type: "LICENSE", Timestamp: start.Add(-time.Second)},
+			{UserId: user.Id, TypeId: license.Id, Type: "LICENSE", Timestamp: start.AddDate(0, 1, 0)},
+			{UserId: user.Id, TypeId: user.Id, Type: "USER", Timestamp: now},
+		}
+		require.NoError(t, db.DB.Create(&audits).Error)
+		t.Cleanup(func() { assert.NoError(t, db.DB.Delete(&audits).Error) })
+		assert.Equal(t, before+2, count())
+	})
 
 	t.Run("getDashboardData", func(t *testing.T) {
 		w := makeRequest("GET", "/dashboard", nil, true)

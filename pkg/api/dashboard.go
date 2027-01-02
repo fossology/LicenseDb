@@ -74,10 +74,11 @@ func GetDashboardData(c *gin.Context) {
 		return
 	}
 
-	now := time.Now()
+	now := time.Now().UTC()
 	startOfMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	iso8601StartOfMonth := startOfMonth.Format(time.RFC3339)
-	if err := db.DB.Model(&models.Audit{}).Where("timestamp > ? AND type='license'", iso8601StartOfMonth).Count(&licenseChangesSinceLastMonth).Error; err != nil {
+	if err := db.DB.Model(&models.Audit{}).
+		Where("type = ? AND timestamp >= ? AND timestamp < ?", "LICENSE", startOfMonth, startOfMonth.AddDate(0, 1, 0)).
+		Count(&licenseChangesSinceLastMonth).Error; err != nil {
 		logger.LogError("error fetching audits count", zap.Error(err))
 		er := models.LicenseError{
 			Status:    http.StatusInternalServerError,
